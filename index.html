@@ -1,0 +1,1863 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>포켓몬 스타일 턴제 배틀 프레임워크</title>
+    <!-- 레트로 픽셀 느낌의 한글 웹폰트 (Galmuri) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
+    <style>
+        /* =====================================================================
+           1. 기본 레이아웃 및 레트로 스타일 설정
+           ===================================================================== */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 16px;
+            min-height: 100vh;
+            background: radial-gradient(circle at center, #2c3e50 0%, #1a1a2e 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Galmuri11', 'Courier New', monospace;
+            color: #222;
+        }
+
+        #game-wrapper {
+            width: 100%;
+            max-width: 720px;
+            background: #2b2b2b;
+            padding: 14px;
+            border-radius: 18px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7), inset 0 2px 4px rgba(255, 255, 255, 0.2);
+            border: 4px solid #444;
+        }
+
+        #battle-screen {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            background: #f8f8f8;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            border: 4px solid #111;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.3);
+        }
+
+        /* =====================================================================
+           2. 배틀 아레나 (배경, 발판, 캐릭터 스프라이트)
+           ===================================================================== */
+        #arena {
+            position: relative;
+            flex: 1;
+            background: linear-gradient(180deg,
+                #80d8c8 0%,
+                #80d8c8 12%,
+                #a0e8d0 12%,
+                #a0e8d0 24%,
+                #78e0b8 24%,
+                #78e0b8 33%,
+                #48c878 33%,
+                #48c878 38%,
+                #98e878 38%,
+                #98e878 44%,
+                #c8f098 44%,
+                #c8f098 54%,
+                #b0e888 54%,
+                #b0e888 68%,
+                #d8f8b0 68%,
+                #d8f8b0 100%
+            );
+            overflow: hidden;
+        }
+
+        .bush-bg {
+            position: absolute;
+            top: 31%;
+            left: 0;
+            width: 100%;
+            height: 16px;
+            background: repeating-linear-gradient(
+                90deg,
+                #58d078 0px,
+                #58d078 18px,
+                #40b868 18px,
+                #40b868 36px
+            );
+            opacity: 0.55;
+        }
+
+        .platform {
+            position: absolute;
+            border-radius: 50%;
+            background: radial-gradient(ellipse at 50% 45%, #80d880 0%, #68c068 68%, #4ea058 100%);
+            border: 3px solid #6b6840;
+            box-shadow: 0 5px 0 #9c9258, 0 8px 0 rgba(0, 0, 0, 0.12);
+        }
+
+        .platform::before {
+            content: "";
+            position: absolute;
+            inset: -7px -4px auto -4px;
+            height: 14px;
+            background: repeating-conic-gradient(from -20deg at 50% 100%, #68c068 0deg 25deg, transparent 25deg 45deg);
+            background-size: 26px 14px;
+            border-radius: 50%;
+            opacity: 0.9;
+            pointer-events: none;
+        }
+
+        #enemy-platform { width: 40%; height: 19%; top: 38%; right: 6%; }
+        #player-platform { width: 52%; height: 22%; bottom: -8%; left: -4%; }
+
+        #arena.has-custom-bg .bush-bg,
+        #arena.has-custom-bg .platform {
+            display: none;
+        }
+
+        .sprite-box {
+            position: absolute;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            z-index: 5;
+            transition: transform 0.3s ease, opacity 0.4s ease;
+        }
+
+        .sprite-box img,
+        .sprite-box svg {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+            filter: drop-shadow(0 6px 4px rgba(0, 0, 0, 0.35));
+        }
+
+        .sprite-box img.blend-multiply {
+            mix-blend-mode: multiply;
+        }
+
+        #enemy-sprite-box {
+            width: 205px;
+            height: 205px;
+            top: 6%;
+            right: 6%;
+        }
+
+        #player-sprite-box {
+            width: 300px;
+            height: 290px;
+            bottom: 0;
+            left: 2%;
+            overflow: hidden;
+            align-items: flex-start;
+        }
+
+        #player-sprite-box img,
+        #player-sprite-box svg {
+            width: 100%;
+            height: 175%;
+            object-fit: contain;
+            object-position: top center;
+            transform: translateY(10%);
+        }
+
+        /* 변신 전 레제는 키가 커서 머리가 잘리지 않게 더 많이 내림 */
+        #player-sprite-box.is-reze-pre img {
+            height: 240%;
+            transform-origin: top center;
+            transform: translateY(8%) scale(1.25);
+        }
+
+        .status-box {
+            position: absolute;
+            background: #f8f8d8;
+            border: 3px solid #404850;
+            border-radius: 10px 4px 10px 4px;
+            padding: 8px 12px;
+            box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.25), inset 0 0 0 2px #d8d8a8;
+            z-index: 10;
+            width: 42%;
+            max-width: 260px;
+        }
+
+        #enemy-status { top: 6%; left: 4%; }
+        #player-status { bottom: 6%; right: 4%; }
+
+        .status-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin-bottom: 6px;
+            font-weight: bold;
+            font-size: clamp(12px, 2.2vw, 15px);
+            color: #2c2c2c;
+        }
+
+        .status-level { font-size: clamp(10px, 1.8vw, 12px); color: #555; }
+
+        .hp-bar-container {
+            display: flex;
+            align-items: center;
+            background: #384048;
+            border-radius: 8px;
+            padding: 2px 4px;
+            gap: 6px;
+        }
+
+        .hp-label { color: #f8d030; font-size: 10px; font-weight: bold; letter-spacing: 0.5px; }
+
+        .hp-track {
+            flex: 1;
+            height: 10px;
+            background: #555;
+            border-radius: 6px;
+            overflow: hidden;
+            border: 1px solid #111;
+        }
+
+        .hp-fill {
+            height: 100%;
+            width: 100%;
+            background: #48c058;
+            transition: width 0.5s ease-out, background-color 0.4s ease;
+        }
+
+        .hp-fill.yellow { background: #f8d030; }
+        .hp-fill.red { background: #e84840; }
+
+        .hp-numbers {
+            text-align: right;
+            font-size: clamp(10px, 1.8vw, 12px);
+            margin-top: 4px;
+            color: #2c2c2c;
+            font-weight: bold;
+        }
+
+        /* =====================================================================
+           3. 하단 UI (대화창 & 커맨드 메뉴)
+           ===================================================================== */
+        #ui-panel {
+            height: 30%;
+            min-height: 120px;
+            background: #283038;
+            border-top: 4px solid #111;
+            display: flex;
+            padding: 6px;
+            gap: 6px;
+        }
+
+        #dialogue-box {
+            flex: 1.35;
+            background: #285068;
+            border: 4px solid #c8a850;
+            border-radius: 8px;
+            padding: 12px 14px;
+            color: #ffffff;
+            font-size: clamp(13px, 2.4vw, 16px);
+            line-height: 1.5;
+            display: flex;
+            align-items: flex-start;
+            box-shadow: inset 0 0 0 2px #f8f8f8;
+            overflow-y: auto;
+        }
+
+        #menu-box {
+            flex: 1;
+            background: #f8f8f8;
+            border: 4px solid #706880;
+            border-radius: 8px;
+            padding: 6px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+            gap: 6px;
+            box-shadow: inset 0 0 0 2px #d0d0d8;
+        }
+
+        .menu-btn {
+            background: #ffffff;
+            border: 2px solid #888;
+            border-radius: 6px;
+            font-family: inherit;
+            font-size: clamp(11px, 2vw, 14px);
+            font-weight: bold;
+            color: #222;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 4px;
+            transition: transform 0.08s, background 0.1s, border-color 0.1s;
+        }
+
+        .menu-btn:hover:not(:disabled) { background: #eef6ff; border-color: #285068; transform: translateY(-1px); }
+        .menu-btn:active:not(:disabled) { transform: translateY(1px); }
+        .menu-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .menu-btn .sub-info { font-size: clamp(9px, 1.4vw, 10px); color: #555; margin-top: 2px; font-weight: normal; }
+
+        .menu-box-list {
+            grid-template-columns: 1fr !important;
+            grid-template-rows: auto !important;
+            overflow-y: auto;
+        }
+
+        #end-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            color: #fff;
+            text-align: center;
+            gap: 16px;
+            padding: 20px;
+        }
+        #end-overlay.show { display: flex; }
+        #end-title { font-size: clamp(22px, 5vw, 34px); text-shadow: 3px 3px 0 #000; color: #f8d030; }
+
+        #restart-btn {
+            background: #48c058;
+            color: #fff;
+            border: 4px solid #fff;
+            border-radius: 10px;
+            padding: 10px 24px;
+            font-family: inherit;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #2d6a4f;
+        }
+        #restart-btn:hover { background: #58d068; }
+        #restart-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #2d6a4f; }
+
+        /* =====================================================================
+           시작 / 캐릭터 선택 화면
+           ===================================================================== */
+        #title-screen {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, #1b2430 0%, #243b55 55%, #141e30 100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 18px 16px 20px;
+            z-index: 60;
+            color: #fff;
+        }
+        #title-screen.hidden { display: none; }
+
+        .game-title {
+            text-align: center;
+            font-size: clamp(20px, 4.2vw, 30px);
+            font-weight: bold;
+            color: #f8d030;
+            text-shadow: 3px 3px 0 #000, 0 0 14px rgba(248, 208, 48, 0.5);
+            letter-spacing: 2px;
+        }
+
+        .select-container {
+            width: 100%;
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin: 12px 0;
+        }
+
+        .select-panel {
+            flex: 1;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.08);
+            border: 3px solid #5c6b7a;
+            border-radius: 10px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .select-panel.player-side { border-color: #48c058; }
+        .select-panel.enemy-side { border-color: #e84840; }
+
+        .select-panel-title {
+            text-align: center;
+            font-size: clamp(12px, 2.2vw, 15px);
+            font-weight: bold;
+            padding-bottom: 4px;
+            border-bottom: 2px solid rgba(255, 255, 255, 0.2);
+        }
+        .select-panel.player-side .select-panel-title { color: #7bed9f; }
+        .select-panel.enemy-side .select-panel-title { color: #ff7f50; }
+
+        .select-grid {
+            flex: 1;
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px;
+            overflow-y: auto;
+        }
+
+        .char-card {
+            background: rgba(0, 0, 0, 0.35);
+            border: 2px solid #555;
+            border-radius: 8px;
+            padding: 6px 4px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            cursor: pointer;
+            transition: transform 0.1s, border-color 0.1s, background 0.1s;
+        }
+        .char-card:hover { background: rgba(255, 255, 255, 0.14); transform: translateY(-1px); }
+        .char-card.selected {
+            border-color: #f8d030;
+            background: rgba(248, 208, 48, 0.2);
+            box-shadow: 0 0 10px rgba(248, 208, 48, 0.45);
+        }
+        .char-card-thumb { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
+        .char-card-thumb img, .char-card-thumb svg { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; image-rendering: crisp-edges; }
+        .char-card-name { font-size: clamp(10px, 1.8vw, 12px); font-weight: bold; color: #fff; }
+        .vs-badge { font-size: clamp(18px, 4vw, 28px); font-weight: bold; color: #ff6b6b; text-shadow: 2px 2px 0 #000; }
+
+        #start-battle-btn {
+            background: #e84840;
+            color: #fff;
+            border: 4px solid #fff;
+            border-radius: 10px;
+            padding: 10px 32px;
+            font-family: inherit;
+            font-size: clamp(14px, 2.5vw, 18px);
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 5px 0 #8f2420;
+            transition: transform 0.08s, background 0.15s;
+        }
+        #start-battle-btn:hover { background: #ff5e57; }
+        #start-battle-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #8f2420; }
+
+        /* 스킬 컷씬 오버레이 */
+        #cutin-overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.88);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 40;
+            overflow: hidden;
+            pointer-events: none;
+        }
+        #cutin-overlay.show { display: flex; animation: cutin-flash 0.9s ease forwards; }
+        #cutin-img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; image-rendering: crisp-edges; transform: scale(1.06); }
+        #cutin-fallback {
+            color: #ffdf5e;
+            font-size: clamp(32px, 8vw, 56px);
+            font-weight: bold;
+            text-shadow: 0 0 20px #ff5722, 4px 4px 0 #000;
+            letter-spacing: 3px;
+            text-align: center;
+        }
+
+        @keyframes cutin-flash {
+            0% { opacity: 0; filter: brightness(2.8); transform: scale(1.08); }
+            15% { opacity: 1; filter: brightness(1.3); transform: scale(1.0); }
+            80% { opacity: 1; filter: brightness(1); transform: scale(1.0); }
+            100% { opacity: 0; filter: brightness(1.8); transform: scale(1.05); }
+        }
+
+        #cutin-overlay.ultimate { display: flex; animation: cutin-ultimate 1.65s ease forwards; }
+        #cutin-overlay.split { display: flex; animation: cutin-split-bg 1.05s ease forwards; }
+        #cutin-split { position: relative; width: 100%; height: 100%; display: none; }
+        #cutin-overlay.split #cutin-split { display: block; }
+        .split-half { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; image-rendering: crisp-edges; }
+        .split-half.top { clip-path: inset(0 0 50% 0); animation: split-top-clamp 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .split-half.bottom { clip-path: inset(50% 0 0 0); animation: split-bottom-clamp 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+        @keyframes split-top-clamp {
+            0% { transform: translateY(-55%); filter: brightness(2.2); }
+            28% { transform: translateY(0%); filter: brightness(1.6) contrast(1.2); }
+            34% { transform: translateY(-2%); }
+            42% { transform: translateY(0%); filter: brightness(1.0); }
+            85% { transform: translateY(0%); opacity: 1; }
+            100% { transform: translateY(0%); opacity: 0; }
+        }
+        @keyframes split-bottom-clamp {
+            0% { transform: translateY(55%); filter: brightness(2.2); }
+            28% { transform: translateY(0%); filter: brightness(1.6) contrast(1.2); }
+            34% { transform: translateY(2%); }
+            42% { transform: translateY(0%); filter: brightness(1.0); }
+            85% { transform: translateY(0%); opacity: 1; }
+            100% { transform: translateY(0%); opacity: 0; }
+        }
+        @keyframes cutin-split-bg {
+            0% { opacity: 0; }
+            10% { opacity: 1; }
+            85% { opacity: 1; }
+            100% { opacity: 0; }
+        }
+        @keyframes cutin-ultimate {
+            0% { opacity: 0; filter: brightness(4) saturate(2); transform: scale(1.22); }
+            10% { opacity: 1; filter: brightness(1.8) saturate(1.6); transform: scale(1.0); }
+            22% { opacity: 1; filter: brightness(3.2) contrast(1.4); transform: scale(1.06); }
+            35% { opacity: 1; filter: brightness(1.1) saturate(1.4); transform: scale(1.02); }
+            55% { opacity: 1; filter: brightness(2.4) saturate(1.8); transform: scale(1.08); }
+            82% { opacity: 1; filter: brightness(1.1) saturate(1.2); transform: scale(1.03); }
+            100% { opacity: 0; filter: brightness(2.5); transform: scale(1.14); }
+        }
+
+        @keyframes screen-shake-heavy {
+            0%, 100% { transform: translate(0, 0); }
+            10% { transform: translate(-12px, 8px); }
+            20% { transform: translate(12px, -8px); }
+            30% { transform: translate(-10px, -6px); }
+            40% { transform: translate(10px, 6px); }
+            50% { transform: translate(-8px, 8px); }
+            60% { transform: translate(8px, -6px); }
+            70% { transform: translate(-6px, 4px); }
+            80% { transform: translate(6px, -4px); }
+            90% { transform: translate(-4px, 2px); }
+        }
+        .anim-screen-shake-heavy { animation: screen-shake-heavy 0.9s ease; }
+
+        @keyframes lunge-player {
+            0% { transform: translate(0, 0); }
+            40% { transform: translate(35px, -20px) scale(1.08); }
+            100% { transform: translate(0, 0); }
+        }
+        @keyframes lunge-enemy {
+            0% { transform: translate(0, 0); }
+            40% { transform: translate(-35px, 20px) scale(1.08); }
+            100% { transform: translate(0, 0); }
+        }
+        .anim-lunge-player { animation: lunge-player 0.35s ease; }
+        .anim-lunge-enemy { animation: lunge-enemy 0.35s ease; }
+
+        @keyframes hit-shake {
+            0%, 100% { transform: translateX(0); filter: brightness(1); }
+            20% { transform: translateX(-8px); filter: brightness(2.5) contrast(0.5); }
+            40% { transform: translateX(8px); filter: brightness(0.4); }
+            60% { transform: translateX(-6px); filter: brightness(2.5) contrast(0.5); }
+            80% { transform: translateX(6px); filter: brightness(1); }
+        }
+        .anim-hit { animation: hit-shake 0.4s ease; }
+
+        @keyframes screen-shake {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(-6px, 4px); }
+            50% { transform: translate(6px, -4px); }
+            75% { transform: translate(-4px, -2px); }
+        }
+        .anim-screen-shake { animation: screen-shake 0.3s ease; }
+
+        .anim-faint { transform: translateY(60px) scale(0.9); opacity: 0; }
+
+        @keyframes boost-launch {
+            0% { transform: translate(0, 0) scale(1); filter: brightness(1); opacity: 1; }
+            25% { transform: translate(0, 12px) scale(1.12, 0.88); filter: brightness(2.2); opacity: 1; }
+            100% { transform: translate(0, -260px) scale(0.5, 1.45); filter: brightness(1.6); opacity: 0; }
+        }
+        .anim-boost-launch { animation: boost-launch 0.45s cubic-bezier(0.55, 0.055, 0.675, 0.19) forwards; }
+
+        @keyframes boost-land {
+            0% { transform: translate(0, -220px) scale(0.6, 1.3); opacity: 0; }
+            75% { transform: translate(0, 8px) scale(1.08, 0.92); opacity: 1; }
+            100% { transform: translate(0, 0) scale(1); opacity: 1; }
+        }
+        .anim-boost-land { animation: boost-land 0.4s cubic-bezier(0.215, 0.61, 0.355, 1) forwards; }
+
+        .bite-fx {
+            position: absolute;
+            inset: -12px;
+            pointer-events: none;
+            z-index: 25;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: visible;
+        }
+        .bite-jaw { width: 100%; height: 50%; filter: drop-shadow(0 0 6px #800000); }
+        .bite-jaw.top { animation: jaw-top-clamp 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) forwards; }
+        .bite-jaw.bottom { animation: jaw-bottom-clamp 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) forwards; }
+
+        @keyframes jaw-top-clamp {
+            0% { transform: translateY(-48px) scale(1.1); opacity: 0; }
+            25% { opacity: 1; }
+            55% { transform: translateY(14px) scale(1.05); opacity: 1; }
+            100% { transform: translateY(8px) scale(1.0); opacity: 0; }
+        }
+        @keyframes jaw-bottom-clamp {
+            0% { transform: translateY(48px) scale(1.1); opacity: 0; }
+            25% { opacity: 1; }
+            55% { transform: translateY(-14px) scale(1.05); opacity: 1; }
+            100% { transform: translateY(-8px) scale(1.0); opacity: 0; }
+        }
+        .blood-flash {
+            position: absolute;
+            inset: -24px;
+            background: radial-gradient(circle, rgba(220, 20, 40, 0.85) 0%, rgba(160, 0, 20, 0.45) 45%, transparent 72%);
+            pointer-events: none;
+            z-index: 24;
+            animation: blood-burst 0.5s ease-out forwards;
+        }
+        @keyframes blood-burst {
+            0% { opacity: 0; transform: scale(0.4); }
+            30% { opacity: 1; transform: scale(1.15); }
+            100% { opacity: 0; transform: scale(1.4); }
+        }
+
+        @media (max-width: 520px) {
+            body { padding: 8px; }
+            #game-wrapper { padding: 8px; border-radius: 12px; }
+            #enemy-sprite-box { width: 145px; height: 145px; top: 7%; right: 5%; }
+            #player-sprite-box { width: 210px; height: 205px; bottom: 0; left: 2%; }
+            #ui-panel { min-height: 112px; }
+        }
+
+        #dev-toolbar {
+            width: 100%;
+            max-width: 720px;
+            margin-top: 12px;
+            background: #23272e;
+            border: 2px solid #444b55;
+            border-radius: 12px;
+            padding: 10px 14px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            color: #e6e6e6;
+            font-size: 12px;
+        }
+        #dev-toolbar .tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .tool-btn {
+            background: #3a404a;
+            color: #fff;
+            border: 1px solid #667080;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-family: inherit;
+            font-size: 11px;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .tool-btn:hover { background: #4e5664; }
+        .tool-btn.primary { background: #d94848; border-color: #ff7878; }
+        .tool-btn.primary:hover { background: #e85d5d; }
+        #folder-input { display: none; }
+        .tool-check { display: flex; align-items: center; gap: 4px; cursor: pointer; font-size: 11px; }
+
+        /* 온라인 대전 방 모달 */
+        #online-modal {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.78);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 120;
+            padding: 16px;
+        }
+        #online-modal.show { display: flex; }
+        .online-card {
+            width: 100%;
+            max-width: 420px;
+            background: #1e242d;
+            border: 3px solid #58d68d;
+            border-radius: 12px;
+            padding: 18px;
+            color: #fff;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+        }
+        .online-row { display: flex; gap: 8px; }
+        .online-input {
+            flex: 1;
+            background: #11161d;
+            border: 2px solid #485464;
+            border-radius: 8px;
+            padding: 8px 10px;
+            color: #fff;
+            font-family: inherit;
+            text-transform: uppercase;
+        }
+        .online-status {
+            font-size: 12px;
+            color: #a8e6cf;
+            background: rgba(0, 0, 0, 0.35);
+            padding: 8px 10px;
+            border-radius: 8px;
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-wrapper">
+    <div id="battle-screen">
+        <div id="arena">
+            <div class="bush-bg"></div>
+            <div id="enemy-platform" class="platform"></div>
+            <div id="player-platform" class="platform"></div>
+
+            <div id="enemy-status" class="status-box">
+                <div class="status-header">
+                    <span id="enemy-name">적 이름</span>
+                    <span class="status-level">Lv.<span id="enemy-lv">5</span></span>
+                </div>
+                <div class="hp-bar-container">
+                    <span class="hp-label">HP</span>
+                    <div class="hp-track"><div id="enemy-hp-bar" class="hp-fill"></div></div>
+                </div>
+                <div class="hp-numbers"><span id="enemy-hp-cur">100</span> / <span id="enemy-hp-max">100</span></div>
+            </div>
+
+            <div id="player-status" class="status-box">
+                <div class="status-header">
+                    <span id="player-name">내 캐릭터</span>
+                    <span class="status-level">Lv.<span id="player-lv">10</span></span>
+                </div>
+                <div class="hp-bar-container">
+                    <span class="hp-label">HP</span>
+                    <div class="hp-track"><div id="player-hp-bar" class="hp-fill"></div></div>
+                </div>
+                <div class="hp-numbers"><span id="player-hp-cur">100</span> / <span id="player-hp-max">100</span></div>
+            </div>
+
+            <div id="enemy-sprite-box" class="sprite-box"></div>
+            <div id="player-sprite-box" class="sprite-box"></div>
+        </div>
+
+        <div id="ui-panel">
+            <div id="dialogue-box"></div>
+            <div id="menu-box"></div>
+        </div>
+
+        <div id="cutin-overlay">
+            <img id="cutin-img" src="" alt="SNAP!" style="display:none;">
+            <div id="cutin-split">
+                <img id="cutin-split-top" class="split-half top" src="" alt="">
+                <img id="cutin-split-bottom" class="split-half bottom" src="" alt="">
+            </div>
+            <div id="cutin-fallback">SNAP!</div>
+        </div>
+
+        <div id="end-overlay">
+            <div id="end-title">승리!</div>
+            <div id="end-subtitle">모든 상대 캐릭터를 물리쳤습니다!</div>
+            <button id="restart-btn">다시 시작</button>
+        </div>
+
+        <div id="title-screen">
+            <div class="game-title">RETRO BATTLE ARENA</div>
+            <div class="select-container">
+                <div class="select-panel player-side">
+                    <div class="select-panel-title">내 캐릭터</div>
+                    <div id="player-select-grid" class="select-grid"></div>
+                </div>
+                <div class="vs-badge">VS</div>
+                <div class="select-panel enemy-side">
+                    <div class="select-panel-title">상대 캐릭터</div>
+                    <div id="enemy-select-grid" class="select-grid"></div>
+                </div>
+            </div>
+            <button id="start-battle-btn">배틀 시작!</button>
+        </div>
+    </div>
+</div>
+
+<div id="dev-toolbar">
+    <div class="tool-group" style="width:100%; border-bottom:1px solid #444b55; padding-bottom:8px; margin-bottom:4px;">
+        <strong>[폴더 자동 연동]</strong>
+        <label class="tool-btn primary" style="background:#2ecc71; border-color:#58d68d; color:#111; font-weight:bold;" for="folder-input">📁 이미지 폴더 선택</label>
+        <input type="file" id="folder-input" webkitdirectory directory multiple>
+        <span style="font-size:11px; color:#aaa;">서버의 <code>./assets/</code>를 자동 로드하며, 로컬 폴더로 덮어쓸 수 있습니다.</span>
+    </div>
+    <div class="tool-group">
+        <strong>[온라인]</strong>
+        <button class="tool-btn primary" id="btn-online-room" style="background:#2980b9; border-color:#5dade2;">🌐 1:1 방 만들기/입장</button>
+        <span id="online-badge" style="font-size:11px; color:#95a5a6;">오프라인(AI)</span>
+    </div>
+    <div class="tool-group">
+        <label class="tool-check">
+            <input type="checkbox" id="blend-toggle" checked>
+            흰 배경 투명 합성
+        </label>
+    </div>
+</div>
+
+<div id="online-modal">
+    <div class="online-card">
+        <div style="font-size:16px; font-weight:bold; color:#58d68d;">🌐 실시간 1:1 온라인 대전 (Firebase)</div>
+        <div class="online-row">
+            <button class="tool-btn primary" id="btn-create-room" style="flex:1;">방 코드 생성 (호스트)</button>
+            <button class="tool-btn" id="btn-leave-room">나가기</button>
+        </div>
+        <div class="online-row">
+            <input id="room-code-input" class="online-input" maxlength="6" placeholder="방 코드 6자리 입력">
+            <button class="tool-btn primary" id="btn-join-room" style="background:#2ecc71; border-color:#58d68d; color:#111;">입장</button>
+        </div>
+        <div id="online-status" class="online-status">대기 중... (환경 설정이 없으면 오프라인 AI 모드로 동작합니다)</div>
+        <button class="tool-btn" id="btn-close-online">닫기</button>
+    </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+const appId = typeof __app_id !== "undefined" ? __app_id : "default-app-id";
+let firebaseDb = null;
+let firebaseUid = null;
+let roomUnsub = null;
+let onlineState = {
+    enabled: false,
+    roomCode: "",
+    slot: null,
+    turn: 1,
+    submittedTurn: 0,
+    lastResolvedTurn: 0,
+};
+
+function setOnlineStatus(text) {
+    const el = document.getElementById("online-status");
+    if (el) el.textContent = text;
+    const badge = document.getElementById("online-badge");
+    if (badge) {
+        badge.textContent = onlineState.enabled ? `방:${onlineState.roomCode} (${onlineState.slot})` : "오프라인(AI)";
+        badge.style.color = onlineState.enabled ? "#58d68d" : "#95a5a6";
+    }
+}
+
+async function initFirebaseAuth() {
+    if (typeof __firebase_config === "undefined") {
+        setOnlineStatus("Firebase 설정이 없어 오프라인 AI 모드로 동작합니다.");
+        return false;
+    }
+    try {
+        const config = JSON.parse(__firebase_config);
+        const app = initializeApp(config);
+        const auth = getAuth(app);
+        firebaseDb = getFirestore(app);
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+            await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+            await signInAnonymously(auth);
+        }
+        firebaseUid = auth.currentUser?.uid || null;
+        return !!firebaseUid;
+    } catch (err) {
+        setOnlineStatus(`Firebase 초기화 실패: ${err.message}`);
+        return false;
+    }
+}
+
+function roomDocRef(code) {
+    return doc(firebaseDb, "artifacts", appId, "public", "data", "battle_rooms", code);
+}
+
+function makeRoomCode() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let out = "";
+    for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+}
+
+function seededRandom(seed) {
+    let t = seed % 2147483647;
+    if (t <= 0) t += 2147483646;
+    return () => {
+        t = (t * 16807) % 2147483647;
+        return (t - 1) / 2147483646;
+    };
+}
+
+function subscribeRoom(code) {
+    if (roomUnsub) roomUnsub();
+    roomUnsub = onSnapshot(roomDocRef(code), async (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        onlineState.turn = data.turn || 1;
+
+        const p1Ready = !!data.p1?.uid;
+        const p2Ready = !!data.p2?.uid;
+        if (!p1Ready || !p2Ready) {
+            setOnlineStatus(`방 ${code} (UID: ${firebaseUid}) - 상대 입장 대기 중...`);
+            return;
+        }
+
+        if (onlineState.slot === "p1" && data.p2?.charKey && data.p2.charKey !== selectedEnemyKey) {
+            selectedEnemyKey = data.p2.charKey;
+            renderSelectScreen();
+        } else if (onlineState.slot === "p2" && data.p1?.charKey && data.p1.charKey !== selectedEnemyKey) {
+            selectedEnemyKey = data.p1.charKey;
+            renderSelectScreen();
+        }
+
+        setOnlineStatus(`대전 연결됨! 방 ${code} | 턴 ${onlineState.turn} (UID: ${firebaseUid})`);
+
+        const choices = data.choices || {};
+        const turnKey = String(onlineState.turn);
+        const turnChoices = choices[turnKey];
+        if (onlineState.slot === "p1" && turnChoices?.p1 && turnChoices?.p2 && data.resolvedTurn !== onlineState.turn) {
+            const seed = (data.seed || 1000) + onlineState.turn * 9973;
+            const nextTurn = onlineState.turn + 1;
+            await updateDoc(roomDocRef(code), {
+                resolvedTurn: onlineState.turn,
+                lastResult: {
+                    turn: onlineState.turn,
+                    seed,
+                    p1Action: turnChoices.p1,
+                    p2Action: turnChoices.p2,
+                },
+                turn: nextTurn,
+            });
+        }
+
+        if (data.lastResult && data.lastResult.turn > onlineState.lastResolvedTurn) {
+            onlineState.lastResolvedTurn = data.lastResult.turn;
+            await runSyncedTurn(data.lastResult);
+        }
+    }, (err) => {
+        setOnlineStatus(`동기화 오류: ${err.message}`);
+    });
+}
+
+async function runSyncedTurn(result) {
+    const mySlot = onlineState.slot;
+    const myAction = mySlot === "p1" ? result.p1Action : result.p2Action;
+    const oppAction = mySlot === "p1" ? result.p2Action : result.p1Action;
+
+    const origRandom = Math.random;
+    Math.random = seededRandom(result.seed);
+    try {
+        await executeSyncedActions(myAction, oppAction);
+    } finally {
+        Math.random = origRandom;
+    }
+}
+
+async function executeSyncedActions(myAction, oppAction) {
+    if (state.isGameOver) return;
+    state.isBusy = true;
+    const p = getPlayer();
+    const e = getEnemy();
+
+    if (myAction.type === "item") {
+        const item = state.items[myAction.key];
+        if (item && item.count > 0) {
+            item.count--;
+            const maxHealableHp = Math.max(0, p.maxHp - (p.soulWoundTurns > 0 ? p.soulWound : 0));
+            const healed = Math.max(0, Math.min(maxHealableHp - p.currentHp, item.value));
+            p.currentHp += healed;
+            updateUI();
+            showMessage(`${item.name}(을)를 사용했다! HP가 ${healed} 회복됐다!`);
+            await wait(800);
+        }
+    }
+
+    if (myAction.type === "skill" && oppAction.type === "skill") {
+        const pSkill = p.skills[myAction.index] || p.skills[0];
+        const eSkill = e.skills[oppAction.index] || e.skills[0];
+        const pFirst = (pSkill.priority || 0) !== (eSkill.priority || 0)
+            ? (pSkill.priority || 0) > (eSkill.priority || 0)
+            : (p.spd + p.spdBonus) >= (e.spd + e.spdBonus);
+        if (pFirst) {
+            await executeSkill(p, e, pSkill, true);
+            if (await checkFaint()) return;
+            await executeSkill(e, p, eSkill, false);
+            if (await checkFaint()) return;
+        } else {
+            await executeSkill(e, p, eSkill, false);
+            if (await checkFaint()) return;
+            await executeSkill(p, e, pSkill, true);
+            if (await checkFaint()) return;
+        }
+    }
+
+    await landAirborneCharacters();
+    tickTurnEffects();
+    state.isBusy = false;
+    showMainMenu();
+}
+
+const originalHandlePlayerTurn = window.handlePlayerTurn;
+window.handlePlayerTurn = async function(action) {
+    if (!onlineState.enabled || !firebaseDb || !onlineState.roomCode) {
+        return originalHandlePlayerTurn(action);
+    }
+    if (state.isBusy || state.isGameOver) return;
+    if (onlineState.submittedTurn === onlineState.turn) {
+        showMessage("상대의 선택을 기다리는 중입니다...");
+        return;
+    }
+    state.isBusy = true;
+    onlineState.submittedTurn = onlineState.turn;
+    const turnKey = String(onlineState.turn);
+    const ref = roomDocRef(onlineState.roomCode);
+    const snap = await getDoc(ref);
+    const currentChoices = snap.exists() ? (snap.data().choices || {}) : {};
+    currentChoices[turnKey] = {
+        ...(currentChoices[turnKey] || {}),
+        [onlineState.slot]: action,
+    };
+    await updateDoc(ref, { choices: currentChoices });
+    showMessage("행동 제출 완료! 상대의 선택을 기다리는 중...");
+};
+
+document.getElementById("btn-online-room")?.addEventListener("click", () => {
+    document.getElementById("online-modal")?.classList.add("show");
+});
+document.getElementById("btn-close-online")?.addEventListener("click", () => {
+    document.getElementById("online-modal")?.classList.remove("show");
+});
+document.getElementById("btn-create-room")?.addEventListener("click", async () => {
+    const ok = await initFirebaseAuth();
+    if (!ok) return;
+    const code = makeRoomCode();
+    const seed = Math.floor(Math.random() * 900000) + 100000;
+    await setDoc(roomDocRef(code), {
+        createdAt: Date.now(),
+        seed,
+        turn: 1,
+        resolvedTurn: 0,
+        p1: { uid: firebaseUid, charKey: selectedPlayerKey },
+        p2: null,
+        choices: {},
+        lastResult: null,
+    });
+    onlineState = { enabled: true, roomCode: code, slot: "p1", turn: 1, submittedTurn: 0, lastResolvedTurn: 0 };
+    document.getElementById("room-code-input").value = code;
+    subscribeRoom(code);
+    setOnlineStatus(`방 생성 완료! 코드: ${code} (친구에게 공유하세요)`);
+});
+document.getElementById("btn-join-room")?.addEventListener("click", async () => {
+    const code = (document.getElementById("room-code-input").value || "").trim().toUpperCase();
+    if (!code) return;
+    const ok = await initFirebaseAuth();
+    if (!ok) return;
+    const ref = roomDocRef(code);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+        setOnlineStatus("존재하지 않는 방 코드입니다.");
+        return;
+    }
+    await updateDoc(ref, {
+        p2: { uid: firebaseUid, charKey: selectedEnemyKey },
+    });
+    onlineState = { enabled: true, roomCode: code, slot: "p2", turn: snap.data().turn || 1, submittedTurn: 0, lastResolvedTurn: 0 };
+    subscribeRoom(code);
+    document.getElementById("online-modal")?.classList.remove("show");
+});
+document.getElementById("btn-leave-room")?.addEventListener("click", () => {
+    if (roomUnsub) roomUnsub();
+    onlineState = { enabled: false, roomCode: "", slot: null, turn: 1, submittedTurn: 0, lastResolvedTurn: 0 };
+    setOnlineStatus("오프라인 AI 모드로 돌아갔습니다.");
+});
+</script>
+
+<script>
+const SKILL_DATA = {
+    rezePin: { name: "핀 뽑기", type: "transform", element: "변신", maxPp: 1, priority: 1 },
+    rezeSnap: { name: "손가락 스냅", type: "attack", element: "폭탄/견제", power: 26, maxPp: 20, priority: 1 },
+    rezeChain: { name: "연쇄 대폭발", type: "attack", element: "폭탄/필살", power: 82, maxPp: 5, recoilRatio: 0.25, priority: 0 },
+    rezeBoost: { name: "폭발 추진", type: "buff", element: "폭탄/회피", stat: "spd", power: 10, maxPp: 10, priority: 2 },
+    rezeBlood: { name: "피의 섭취", type: "heal", element: "악마/흡혈", power: 24, maxPp: 6, drain: true, priority: 0 },
+
+    tojiSpear: { name: "천역모", type: "attack", element: "고정/방무", power: 35, fixedDamage: 30, maxPp: 15, priority: 0 },
+    tojiChain: { name: "만리사슬", type: "attack", element: "필중/선공", power: 28, sureHit: true, maxPp: 12, priority: 1 },
+    tojiCloudPrep: { name: "유운 갈기", type: "buff", element: "차징", maxPp: 5, priority: 0 },
+    tojiCloud: { name: "유운", type: "attack", element: "필살/괴력", power: 60, maxPp: 5, priority: 0 },
+    tojiSoul: { name: "석흔도", type: "attack", element: "치유제한", power: 30, soulCut: true, maxPp: 10, priority: 0 },
+
+    fireball: { name: "화염볼", type: "attack", element: "불꽃", power: 34, maxPp: 10 },
+    tackle: { name: "몸통박치기", type: "attack", element: "노말", power: 22, maxPp: 20 },
+    flameCharge: { name: "불꽃충전", type: "buff", element: "불꽃", stat: "atk", power: 7, maxPp: 8 },
+    waterGun: { name: "물대포", type: "attack", element: "물", power: 30, maxPp: 12 },
+    aquaHeal: { name: "물결회복", type: "heal", element: "물", power: 35, maxPp: 6 },
+    leafSlash: { name: "잎날가르기", type: "attack", element: "풀", power: 30, maxPp: 12 },
+    thunder: { name: "번개충격", type: "attack", element: "전기", power: 36, maxPp: 8 },
+    guardUp: { name: "철벽방어", type: "buff", element: "노말", stat: "def", power: 6, maxPp: 10 },
+};
+
+const ITEM_DATA = {
+    potion: { name: "회복약", effect: "heal", value: 45, count: 3 },
+    superPotion: { name: "고급 회복약", effect: "heal", value: 80, count: 1 },
+};
+
+function createPlaceholderSVG(bodyColor, accentColor, eyeStyle = "normal") {
+    return `
+    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+        <ellipse cx="50" cy="88" rx="30" ry="8" fill="rgba(0,0,0,0.2)"/>
+        <rect x="24" y="34" width="52" height="46" rx="18" fill="${bodyColor}" stroke="#222" stroke-width="4"/>
+        <polygon points="28,36 22,14 42,28" fill="${accentColor}" stroke="#222" stroke-width="3.5" stroke-linejoin="round"/>
+        <polygon points="72,36 78,14 58,28" fill="${accentColor}" stroke="#222" stroke-width="3.5" stroke-linejoin="round"/>
+        <ellipse cx="50" cy="64" rx="18" ry="12" fill="rgba(255,255,255,0.45)"/>
+        <circle cx="38" cy="48" r="${eyeStyle === 'sharp' ? 5 : 4.5}" fill="#111"/>
+        <circle cx="62" cy="48" r="${eyeStyle === 'sharp' ? 5 : 4.5}" fill="#111"/>
+        <circle cx="39.5" cy="46.5" r="1.5" fill="#fff"/>
+        <circle cx="63.5" cy="46.5" r="1.5" fill="#fff"/>
+        <path d="M44 56 Q50 61 56 56" fill="none" stroke="#222" stroke-width="3" stroke-linecap="round"/>
+    </svg>`;
+}
+
+const CHARACTER_DATA = {
+    reze: {
+        id: "reze", name: "레제", alias: "폭탄의 악마", level: 12,
+        maxHp: 60, transformedMaxHp: 120, atk: 60, transformedAtk: 105, def: 65, spd: 80,
+        skills: ["rezePin"], transformedSkills: ["rezeSnap", "rezeChain", "rezeBoost", "rezeBlood"],
+        preSpriteFront: "", preSpriteBack: "", spriteFront: "", spriteBack: "",
+        color: "#2b2b30", accentColor: "#d94848"
+    },
+    toji: {
+        id: "toji", name: "토우지", alias: "천여주박", level: 12,
+        maxHp: 130, atk: 100, def: 75, spd: 100,
+        skills: ["tojiSpear", "tojiChain", "tojiCloudPrep", "tojiSoul"],
+        spriteFront: "", spriteBack: "", color: "#232328", accentColor: "#6c4298"
+    },
+    flame: {
+        id: "flame", name: "플레임", level: 10, maxHp: 110, atk: 28, def: 18, spd: 24,
+        skills: ["fireball", "tackle", "flameCharge", "guardUp"],
+        spriteFront: "", spriteBack: "", color: "#ff6b4a", accentColor: "#ffd166"
+    },
+    aqua: {
+        id: "aqua", name: "아쿠아", level: 10, maxHp: 120, atk: 24, def: 22, spd: 20,
+        skills: ["waterGun", "aquaHeal", "tackle", "guardUp"],
+        spriteFront: "", spriteBack: "", color: "#4da8da", accentColor: "#a8e6ff"
+    },
+    leafy: {
+        id: "leafy", name: "리피", level: 9, maxHp: 100, atk: 23, def: 19, spd: 19,
+        skills: ["leafSlash", "tackle", "guardUp", "aquaHeal"],
+        spriteFront: "", spriteBack: "", color: "#52b788", accentColor: "#b7e4c7"
+    },
+    bolt: {
+        id: "bolt", name: "볼트", level: 11, maxHp: 105, atk: 27, def: 16, spd: 26,
+        skills: ["thunder", "tackle", "flameCharge", "guardUp"],
+        spriteFront: "", spriteBack: "", color: "#f4d35e", accentColor: "#ee964b"
+    }
+};
+
+const $ = (id) => document.getElementById(id);
+
+let useBlendMultiply = true;
+let snapCutinDataUrl = "";
+let skillCutinMap = {};
+let selectedPlayerKey = "reze";
+let selectedEnemyKey = "toji";
+
+let state = {
+    playerParty: [], enemyParty: [], playerIndex: 0, enemyIndex: 0,
+    items: {}, isBusy: false, isGameOver: false,
+};
+
+function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+
+function createCharacterInstance(key) {
+    const base = CHARACTER_DATA[key];
+    return {
+        ...base,
+        currentHp: base.maxHp,
+        atkBonus: 0, defBonus: 0, spdBonus: 0,
+        isAirborne: false, isTransformed: false, lastSkillKey: null,
+        chainCooldown: 0, soulWound: 0, soulWoundTurns: 0,
+        skills: base.skills.map((skillKey) => ({ key: skillKey, ...SKILL_DATA[skillKey], pp: SKILL_DATA[skillKey].maxPp })),
+    };
+}
+
+function getPlayer() { return state.playerParty[state.playerIndex]; }
+function getEnemy() { return state.enemyParty[state.enemyIndex]; }
+
+function initGame() {
+    const allKeys = Object.keys(CHARACTER_DATA);
+    const pOrder = [selectedPlayerKey, ...allKeys.filter((k) => k !== selectedPlayerKey)].slice(0, 3);
+    const eOrder = [selectedEnemyKey, ...allKeys.filter((k) => k !== selectedEnemyKey)].slice(0, 3);
+
+    state.playerParty = pOrder.map((k) => createCharacterInstance(k));
+    state.enemyParty = eOrder.map((k) => createCharacterInstance(k));
+    state.playerIndex = 0; state.enemyIndex = 0;
+    state.isBusy = false; state.isGameOver = false;
+
+    state.items = {};
+    for (const [k, v] of Object.entries(ITEM_DATA)) state.items[k] = { ...v };
+
+    $("end-overlay").classList.remove("show");
+    $("player-sprite-box").classList.remove("anim-faint");
+    $("enemy-sprite-box").classList.remove("anim-faint");
+
+    updateUI();
+    showMessage(`야생의 ${getEnemy().name}(이)가 나타났다!`);
+    showMainMenu();
+}
+
+function updateUI() {
+    const p = getPlayer();
+    const e = getEnemy();
+    if (p) {
+        $("player-name").textContent = p.name; $("player-lv").textContent = p.level;
+        $("player-hp-cur").textContent = p.currentHp; $("player-hp-max").textContent = p.maxHp;
+        updateHpBar($("player-hp-bar"), p.currentHp, p.maxHp);
+    }
+    if (e) {
+        $("enemy-name").textContent = e.name; $("enemy-lv").textContent = e.level;
+        $("enemy-hp-cur").textContent = e.currentHp; $("enemy-hp-max").textContent = e.maxHp;
+        updateHpBar($("enemy-hp-bar"), e.currentHp, e.maxHp);
+    }
+    renderSprites();
+}
+
+function updateHpBar(barEl, cur, max) {
+    const ratio = Math.max(0, Math.min(100, (cur / max) * 100));
+    barEl.style.width = `${ratio}%`;
+    barEl.classList.remove("yellow", "red");
+    if (ratio <= 25) barEl.classList.add("red");
+    else if (ratio <= 55) barEl.classList.add("yellow");
+}
+
+function renderSpriteToBox(boxEl, char, isBack) {
+    const data = CHARACTER_DATA[char.id] || char;
+    let url = "";
+    const isRezePre = !char.isTransformed && char.id === "reze" && !!(data.preSpriteFront || data.preSpriteBack);
+    if (isBack) boxEl.classList.toggle("is-reze-pre", isRezePre);
+    if (!char.isTransformed && data.transformedSkills && (data.preSpriteFront || data.preSpriteBack)) {
+        url = isBack ? (data.preSpriteBack || data.preSpriteFront) : data.preSpriteFront;
+    } else {
+        url = isBack ? (data.spriteBack || data.spriteFront) : data.spriteFront;
+    }
+    if (url) {
+        const cls = useBlendMultiply ? 'class="blend-multiply"' : "";
+        boxEl.innerHTML = `<img src="${url}" alt="${char.name}" ${cls}>`;
+    } else {
+        boxEl.innerHTML = createPlaceholderSVG(char.color || "#666", char.accentColor || "#ccc");
+    }
+}
+
+function renderSprites() {
+    const p = getPlayer(); const e = getEnemy();
+    if (p) renderSpriteToBox($("player-sprite-box"), p, true);
+    if (e) renderSpriteToBox($("enemy-sprite-box"), e, false);
+    renderSelectScreen();
+}
+
+function renderSelectScreen() {
+    const pGrid = $("player-select-grid"); const eGrid = $("enemy-select-grid");
+    if (!pGrid || !eGrid) return;
+    const buildCards = (gridEl, selectedKey, onSelect) => {
+        gridEl.innerHTML = "";
+        Object.values(CHARACTER_DATA).forEach((char) => {
+            const card = document.createElement("div");
+            card.className = "char-card" + (char.id === selectedKey ? " selected" : "");
+            const thumbUrl = char.preSpriteFront || char.spriteFront || "";
+            const thumbHtml = thumbUrl ? `<img src="${thumbUrl}" alt="${char.name}">` : createPlaceholderSVG(char.color || "#666", char.accentColor || "#ccc");
+            card.innerHTML = `<div class="char-card-thumb">${thumbHtml}</div><div class="char-card-name">${char.name}</div>`;
+            card.onclick = () => onSelect(char.id);
+            gridEl.appendChild(card);
+        });
+    };
+    buildCards(pGrid, selectedPlayerKey, (id) => { selectedPlayerKey = id; renderSelectScreen(); });
+    buildCards(eGrid, selectedEnemyKey, (id) => { selectedEnemyKey = id; renderSelectScreen(); });
+}
+
+let msgTimer = null;
+function showMessage(text) {
+    const box = $("dialogue-box");
+    if (msgTimer) clearInterval(msgTimer);
+    box.textContent = "";
+    let i = 0;
+    msgTimer = setInterval(() => {
+        if (i < text.length) box.textContent += text[i++];
+        else { clearInterval(msgTimer); msgTimer = null; }
+    }, 18);
+}
+
+function showMainMenu() {
+    const menu = $("menu-box");
+    menu.classList.remove("menu-box-list");
+    menu.innerHTML = `
+        <button class="menu-btn" id="btn-fight">싸우기</button>
+        <button class="menu-btn" id="btn-bag">도구</button>
+        <button class="menu-btn" id="btn-switch">교체</button>
+        <button class="menu-btn" id="btn-run">도망가기</button>
+    `;
+    $("btn-fight").onclick = showSkillMenu;
+    $("btn-bag").onclick = showBagMenu;
+    $("btn-switch").onclick = showSwitchMenu;
+    $("btn-run").onclick = () => { if (!state.isBusy && !state.isGameOver) showMessage("승부에서는 도망칠 수 없다!"); };
+}
+
+function showSkillMenu() {
+    if (state.isBusy || state.isGameOver) return;
+    const p = getPlayer();
+    const menu = $("menu-box");
+    menu.classList.remove("menu-box-list");
+    menu.innerHTML = "";
+    p.skills.forEach((skill, idx) => {
+        const isConsecutiveBlocked = skill.key === "rezeBoost" && p.lastSkillKey === "rezeBoost";
+        const isChainCooldown = skill.key === "rezeChain" && p.chainCooldown > 0;
+        const isLowHpBlocked = skill.key === "rezeBlood" && (p.currentHp / p.maxHp) > 0.5;
+        const btn = document.createElement("button");
+        btn.className = "menu-btn";
+        btn.disabled = skill.pp <= 0 || isConsecutiveBlocked || isChainCooldown || isLowHpBlocked;
+        let subText = `${skill.element} | PP ${skill.pp}/${skill.maxPp}`;
+        if (isConsecutiveBlocked) subText = "연속 사용 불가";
+        else if (isChainCooldown) subText = `${p.chainCooldown}턴 후 가능`;
+        else if (isLowHpBlocked) subText = "HP 50% 이하 가능";
+        btn.innerHTML = `<span>${skill.name}</span><span class="sub-info">${subText}</span>`;
+        btn.onclick = () => handlePlayerTurn({ type: "skill", index: idx });
+        menu.appendChild(btn);
+    });
+}
+
+function showBagMenu() {
+    if (state.isBusy || state.isGameOver) return;
+    const menu = $("menu-box");
+    menu.classList.add("menu-box-list");
+    menu.innerHTML = "";
+    Object.entries(state.items).forEach(([key, item]) => {
+        const btn = document.createElement("button");
+        btn.className = "menu-btn";
+        btn.disabled = item.count <= 0;
+        btn.innerHTML = `<span>${item.name} (x${item.count}) - HP +${item.value}</span>`;
+        btn.onclick = () => handlePlayerTurn({ type: "item", key });
+        menu.appendChild(btn);
+    });
+    const back = document.createElement("button");
+    back.className = "menu-btn"; back.textContent = "뒤로 가기"; back.onclick = showMainMenu;
+    menu.appendChild(back);
+}
+
+function showSwitchMenu(forceSwitch = false) {
+    if (state.isBusy && !forceSwitch) return;
+    const menu = $("menu-box");
+    menu.classList.add("menu-box-list");
+    menu.innerHTML = "";
+    state.playerParty.forEach((char, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "menu-btn";
+        btn.disabled = idx === state.playerIndex || char.currentHp <= 0;
+        btn.innerHTML = `<span>${char.name} (HP ${char.currentHp}/${char.maxHp})</span>`;
+        btn.onclick = async () => {
+            state.playerIndex = idx;
+            $("player-sprite-box").classList.remove("anim-faint");
+            updateUI();
+            showMessage(`가랏! ${char.name}!`);
+            if (forceSwitch) { await wait(700); state.isBusy = false; showMainMenu(); }
+            else { await handlePlayerTurn({ type: "switchDone" }); }
+        };
+        menu.appendChild(btn);
+    });
+    if (!forceSwitch) {
+        const back = document.createElement("button");
+        back.className = "menu-btn"; back.textContent = "뒤로 가기"; back.onclick = showMainMenu;
+        menu.appendChild(back);
+    }
+}
+
+function chooseEnemySkill(enemy) {
+    const usable = enemy.skills.filter((s) => {
+        if (s.pp <= 0) return false;
+        if (s.key === "rezeBoost" && enemy.lastSkillKey === "rezeBoost") return false;
+        if (s.key === "rezeChain" && enemy.chainCooldown > 0) return false;
+        if (s.key === "rezeBlood" && (enemy.currentHp / enemy.maxHp) > 0.5) return false;
+        return true;
+    });
+    const pool = usable.length > 0 ? usable : enemy.skills;
+    return pool[Math.floor(Math.random() * pool.length)];
+}
+
+async function handlePlayerTurn(action) {
+    if (state.isBusy || state.isGameOver) return;
+    state.isBusy = true;
+    const p = getPlayer(); const e = getEnemy();
+
+    if (action.type === "item") {
+        p.lastSkillKey = null;
+        const item = state.items[action.key];
+        item.count--;
+        const maxHealableHp = Math.max(0, p.maxHp - (p.soulWoundTurns > 0 ? p.soulWound : 0));
+        const healed = Math.max(0, Math.min(maxHealableHp - p.currentHp, item.value));
+        p.currentHp += healed;
+        updateUI();
+        showMessage(`${item.name}(을)를 사용했다! HP가 ${healed} 회복됐다!`);
+        await wait(900);
+        await performEnemyTurn();
+        return;
+    }
+    if (action.type === "switchDone") { await wait(700); await performEnemyTurn(); return; }
+
+    const pSkill = p.skills[action.index];
+    const eSkill = chooseEnemySkill(e);
+    const pPriority = pSkill.priority || 0; const ePriority = eSkill.priority || 0;
+    const pSpd = p.spd + p.spdBonus; const eSpd = e.spd + e.spdBonus;
+    const playerFirst = pPriority !== ePriority ? pPriority > ePriority : pSpd >= eSpd;
+
+    if (playerFirst) {
+        await executeSkill(p, e, pSkill, true); if (await checkFaint()) return;
+        await executeSkill(e, p, eSkill, false); if (await checkFaint()) return;
+    } else {
+        await executeSkill(e, p, eSkill, false); if (await checkFaint()) return;
+        await executeSkill(p, e, pSkill, true); if (await checkFaint()) return;
+    }
+    await landAirborneCharacters();
+    tickTurnEffects();
+    state.isBusy = false;
+    showMainMenu();
+}
+
+async function performEnemyTurn() {
+    const p = getPlayer(); const e = getEnemy();
+    await executeSkill(e, p, chooseEnemySkill(e), false);
+    if (await checkFaint()) return;
+    await landAirborneCharacters();
+    tickTurnEffects();
+    state.isBusy = false;
+    showMainMenu();
+}
+
+function tickTurnEffects() {
+    [getPlayer(), getEnemy()].forEach((char) => {
+        if (!char) return;
+        if (char.soulWoundTurns > 0 && --char.soulWoundTurns <= 0) char.soulWound = 0;
+        if (char.chainCooldown > 0) char.chainCooldown--;
+    });
+}
+
+async function landCharacterWithBoost(char, box) {
+    if (!char || !char.isAirborne) return;
+    char.isAirborne = false;
+    box.classList.remove("anim-boost-launch");
+    box.classList.add("anim-boost-land");
+    await wait(450);
+    box.classList.remove("anim-boost-land");
+    char.spdBonus += 10;
+    showMessage(`${char.name}(은)는 착지하며 스피드가 10 올랐다!`);
+    await wait(800);
+}
+
+async function executeSkill(attacker, defender, skill, isPlayerAttacker) {
+    attacker.lastSkillKey = skill.key;
+    skill.pp = Math.max(0, skill.pp - 1);
+    const atkBox = isPlayerAttacker ? $("player-sprite-box") : $("enemy-sprite-box");
+    const defBox = isPlayerAttacker ? $("enemy-sprite-box") : $("player-sprite-box");
+
+    showMessage(`${attacker.name}의 ${skill.name}!`);
+    await wait(500);
+
+    if (skill.key === "rezePin") {
+        await playUltimateCutin(skillCutinMap.rezePin || "", "PIN PULL!");
+        attacker.isTransformed = true;
+        if (attacker.transformedMaxHp) {
+            const diff = attacker.transformedMaxHp - attacker.maxHp;
+            attacker.maxHp = attacker.transformedMaxHp;
+            attacker.currentHp = Math.min(attacker.maxHp, attacker.currentHp + diff);
+        }
+        if (attacker.transformedAtk) attacker.atk = attacker.transformedAtk;
+        if (attacker.transformedSkills) {
+            attacker.skills = attacker.transformedSkills.map((k) => ({ key: k, ...SKILL_DATA[k], pp: SKILL_DATA[k].maxPp }));
+        }
+        updateUI();
+        showMessage(`${attacker.name}(은)는 목의 핀을 뽑아 폭탄의 악마로 변신했다!`);
+        await wait(1000);
+        return;
+    } else if (skill.key === "rezeSnap") {
+        await playSnapCutin();
+    } else if (skill.key === "rezeChain") {
+        attacker.chainCooldown = 2;
+        await playUltimateCutin(skillCutinMap.rezeChain || "", "BOOM!");
+    } else if (skill.key === "rezeBoost") {
+        atkBox.classList.remove("anim-boost-land");
+        atkBox.classList.add("anim-boost-launch");
+        await wait(450);
+        attacker.isAirborne = true;
+        if (skillCutinMap.rezeBoost) await playCutinImage(skillCutinMap.rezeBoost, "BOOST!");
+        showMessage(`${attacker.name}(은)는 폭발 반동으로 하늘로 솟구쳤다!`);
+        await wait(800);
+        return;
+    } else if (skill.key === "rezeBlood" && skillCutinMap.rezeBlood) {
+        await playSplitCutin(skillCutinMap.rezeBlood, "BITE!");
+    } else if (skill.key === "tojiSpear") {
+        await playCutinImage(skillCutinMap.tojiSpear || "", "SPEAR!");
+    } else if (skill.key === "tojiChain") {
+        await playCutinImage(skillCutinMap.tojiChain || "", "CHAIN!");
+    } else if (skill.key === "tojiCloudPrep") {
+        await playCutinImage(skillCutinMap.tojiCloudPrep || "", "SHARPEN!");
+        const idx = attacker.skills.findIndex((s) => s.key === "tojiCloudPrep");
+        if (idx !== -1) attacker.skills[idx] = { key: "tojiCloud", ...SKILL_DATA.tojiCloud, pp: skill.pp };
+        showMessage(`${attacker.name}(은)는 유운을 날카롭게 갈며 다음 공격을 준비했다!`);
+        await wait(950);
+        return;
+    } else if (skill.key === "tojiCloud") {
+        await playUltimateCutin(skillCutinMap.tojiCloud || "", "CLOUD!");
+    } else if (skill.key === "tojiSoul") {
+        await playCutinImage(skillCutinMap.tojiSoul || "", "SOUL!");
+    }
+
+    if (skill.type === "attack") {
+        if (defender.isAirborne && !skill.sureHit) {
+            showMessage(`하지만 ${defender.name}(은)는 하늘에 있어 빗나갔다!`);
+            await wait(900);
+            await landCharacterWithBoost(defender, defBox);
+            return;
+        }
+        const lungeClass = isPlayerAttacker ? "anim-lunge-player" : "anim-lunge-enemy";
+        atkBox.classList.add(lungeClass); await wait(250); atkBox.classList.remove(lungeClass);
+
+        let damage = skill.fixedDamage
+            ? skill.fixedDamage
+            : Math.max(5, Math.round(Math.round((skill.power * ((attacker.atk + attacker.atkBonus) / Math.max(1, defender.def + defender.defBonus))) * 0.65) * (0.85 + Math.random() * 0.3)));
+
+        defender.currentHp = Math.max(0, defender.currentHp - damage);
+        defBox.classList.add("anim-hit");
+        if (skill.key !== "rezeChain") $("battle-screen").classList.add("anim-screen-shake");
+        updateUI();
+        await wait(400);
+        defBox.classList.remove("anim-hit");
+        $("battle-screen").classList.remove("anim-screen-shake");
+        showMessage(`${defender.name}에게 ${damage}의 데미지!`);
+        await wait(800);
+
+        if (skill.soulCut) {
+            defender.soulWound += damage; defender.soulWoundTurns = 4;
+            showMessage(`영혼에 상처가 새겨져 ${defender.name}(은)는 4턴 동안 ${defender.soulWound}만큼 치유할 수 없다!`);
+            await wait(950);
+        }
+        if (skill.recoilRatio) {
+            const recoil = Math.max(10, Math.round(damage * skill.recoilRatio));
+            attacker.currentHp = Math.max(0, attacker.currentHp - recoil);
+            atkBox.classList.add("anim-hit"); updateUI(); await wait(350); atkBox.classList.remove("anim-hit");
+            showMessage(`${attacker.name}(은)는 폭발의 반동으로 ${recoil}의 데미지를 입었다!`);
+            await wait(800);
+        }
+    } else if (skill.type === "heal") {
+        if (skill.drain) {
+            const calc = Math.max(5, Math.round(Math.round((skill.power * ((attacker.atk + attacker.atkBonus) / Math.max(1, defender.def + defender.defBonus))) * 0.65) * (0.85 + Math.random() * 0.3)));
+            const drainDmg = Math.min(defender.currentHp, calc);
+            defender.currentHp = Math.max(0, defender.currentHp - drainDmg);
+            const maxHealableHp = Math.max(0, attacker.maxHp - (attacker.soulWoundTurns > 0 ? attacker.soulWound : 0));
+            const healed = Math.max(0, Math.min(maxHealableHp - attacker.currentHp, drainDmg));
+            attacker.currentHp += healed;
+            playBiteEffect(defBox); defBox.classList.add("anim-hit"); $("battle-screen").classList.add("anim-screen-shake");
+            updateUI(); await wait(500); defBox.classList.remove("anim-hit"); $("battle-screen").classList.remove("anim-screen-shake");
+            showMessage(`${defender.name}에게 ${drainDmg}의 데미지를 주고 HP를 ${healed} 회복했다!`);
+            await wait(900);
+        } else {
+            const maxHealableHp = Math.max(0, attacker.maxHp - (attacker.soulWoundTurns > 0 ? attacker.soulWound : 0));
+            const healed = Math.max(0, Math.min(maxHealableHp - attacker.currentHp, skill.power));
+            attacker.currentHp += healed; updateUI();
+            showMessage(`${attacker.name}의 HP가 ${healed} 회복됐다!`);
+            await wait(850);
+        }
+    } else if (skill.type === "buff") {
+        const names = { atk: "공격력", def: "방어력", spd: "스피드" };
+        if (skill.stat === "atk") attacker.atkBonus += skill.power;
+        else if (skill.stat === "def") attacker.defBonus += skill.power;
+        else if (skill.stat === "spd") attacker.spdBonus += skill.power;
+        showMessage(`${attacker.name}의 ${names[skill.stat] || "능력치"}(이)가 올랐다!`);
+        await wait(850);
+    }
+}
+
+async function landAirborneCharacters() {
+    for (const { char, box } of [{ char: getPlayer(), box: $("player-sprite-box") }, { char: getEnemy(), box: $("enemy-sprite-box") }]) {
+        if (char && char.isAirborne) await landCharacterWithBoost(char, box);
+    }
+}
+
+function playBiteEffect(targetBox) {
+    if (!targetBox) return;
+    const fx = document.createElement("div"); fx.className = "bite-fx";
+    fx.innerHTML = `<svg class="bite-jaw top" viewBox="0 0 100 50" preserveAspectRatio="none"><polygon points="0,0 14,42 26,0 40,48 54,0 68,46 82,0 100,40 100,0" fill="#fff8f0" stroke="#400" stroke-width="2.5"/></svg><svg class="bite-jaw bottom" viewBox="0 0 100 50" preserveAspectRatio="none"><polygon points="0,50 16,8 30,50 46,2 60,50 76,6 90,50 100,12 100,50" fill="#fff8f0" stroke="#400" stroke-width="2.5"/></svg>`;
+    const blood = document.createElement("div"); blood.className = "blood-flash";
+    targetBox.appendChild(blood); targetBox.appendChild(fx);
+    setTimeout(() => { fx.remove(); blood.remove(); }, 550);
+}
+
+async function playSnapCutin() { await playCutinImage(snapCutinDataUrl || skillCutinMap.rezeSnap || "", "SNAP!"); }
+
+async function playCutinImage(imageUrl, fallbackText = "ACTION!") {
+    const overlay = $("cutin-overlay"); const img = $("cutin-img"); const fallback = $("cutin-fallback");
+    if (imageUrl) { img.src = imageUrl; img.style.display = "block"; fallback.style.display = "none"; }
+    else { img.style.display = "none"; fallback.textContent = fallbackText; fallback.style.display = "block"; }
+    overlay.classList.remove("show"); void overlay.offsetWidth; overlay.classList.add("show");
+    $("battle-screen").classList.add("anim-screen-shake");
+    await wait(900);
+    overlay.classList.remove("show"); $("battle-screen").classList.remove("anim-screen-shake");
+}
+
+async function playUltimateCutin(imageUrl, fallbackText = "BOOM!") {
+    const overlay = $("cutin-overlay"); const img = $("cutin-img"); const fallback = $("cutin-fallback");
+    if (imageUrl) { img.src = imageUrl; img.style.display = "block"; fallback.style.display = "none"; }
+    else { img.style.display = "none"; fallback.textContent = fallbackText; fallback.style.display = "block"; }
+    overlay.classList.remove("show", "ultimate"); $("battle-screen").classList.remove("anim-screen-shake", "anim-screen-shake-heavy");
+    void overlay.offsetWidth; overlay.classList.add("ultimate"); $("battle-screen").classList.add("anim-screen-shake-heavy");
+    await wait(1650);
+    overlay.classList.remove("ultimate"); $("battle-screen").classList.remove("anim-screen-shake-heavy");
+}
+
+async function playSplitCutin(imageUrl, fallbackText = "BITE!") {
+    const overlay = $("cutin-overlay"); const img = $("cutin-img"); const splitBox = $("cutin-split");
+    const topImg = $("cutin-split-top"); const bottomImg = $("cutin-split-bottom"); const fallback = $("cutin-fallback");
+    img.style.display = "none";
+    if (imageUrl) { topImg.src = imageUrl; bottomImg.src = imageUrl; splitBox.style.display = "block"; fallback.style.display = "none"; }
+    else { splitBox.style.display = "none"; fallback.textContent = fallbackText; fallback.style.display = "block"; }
+    overlay.classList.remove("show", "ultimate", "split"); void overlay.offsetWidth; overlay.classList.add("split");
+    setTimeout(() => { $("battle-screen").classList.add("anim-screen-shake"); }, 280);
+    await wait(1050);
+    overlay.classList.remove("split"); splitBox.style.display = "none"; $("battle-screen").classList.remove("anim-screen-shake");
+}
+
+async function checkFaint() {
+    const p = getPlayer(); const e = getEnemy();
+    if (e.currentHp <= 0) {
+        $("enemy-sprite-box").classList.add("anim-faint");
+        showMessage(`${e.name}(은)는 쓰러졌다!`); await wait(1000);
+        const nextIdx = state.enemyParty.findIndex((c) => c.currentHp > 0);
+        if (nextIdx === -1) {
+            state.isGameOver = true; $("end-title").textContent = "승리!"; $("end-subtitle").textContent = "모든 상대 캐릭터를 물리쳤습니다!"; $("end-overlay").classList.add("show"); return true;
+        }
+        state.enemyIndex = nextIdx; $("enemy-sprite-box").classList.remove("anim-faint"); updateUI();
+        showMessage(`상대는 ${getEnemy().name}(을)를 내보냈다!`); await wait(900); state.isBusy = false; showMainMenu(); return true;
+    }
+    if (p.currentHp <= 0) {
+        $("player-sprite-box").classList.add("anim-faint");
+        showMessage(`${p.name}(은)는 쓰러졌다!`); await wait(1000);
+        if (!state.playerParty.some((c) => c.currentHp > 0)) {
+            state.isGameOver = true; $("end-title").textContent = "패배..."; $("end-subtitle").textContent = "모든 캐릭터가 쓰러졌습니다."; $("end-overlay").classList.add("show"); return true;
+        }
+        showMessage("다음으로 내보낼 캐릭터를 선택하세요!"); showSwitchMenu(true); return true;
+    }
+    return false;
+}
+
+function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+    });
+}
+
+$("start-battle-btn").addEventListener("click", () => { $("title-screen").classList.add("hidden"); initGame(); });
+$("restart-btn").addEventListener("click", () => { $("end-overlay").classList.remove("show"); $("title-screen").classList.remove("hidden"); renderSelectScreen(); });
+$("blend-toggle").addEventListener("change", (ev) => { useBlendMultiply = ev.target.checked; renderSprites(); });
+
+function applyBattleBackground(dataUrl) {
+    const arena = $("arena");
+    arena.style.backgroundImage = `url('${dataUrl}')`;
+    arena.style.backgroundSize = "cover";
+    arena.style.backgroundPosition = "center bottom";
+    arena.classList.add("has-custom-bg");
+}
+
+$("folder-input").addEventListener("change", async (ev) => {
+    const files = Array.from(ev.target.files).filter((f) => f.type.startsWith("image/"));
+    if (!files.length) { showMessage("폴더 안에 이미지 파일이 없습니다!"); return; }
+    const matched = [];
+    for (const file of files) {
+        const lowerName = file.name.toLowerCase();
+        const dataUrl = await readFileAsDataURL(file);
+        if (lowerName.includes("snap") || lowerName.includes("스냅") || lowerName.includes("cutin")) {
+            snapCutinDataUrl = dataUrl; skillCutinMap.rezeSnap = dataUrl; matched.push("스냅 컷씬");
+        } else if (lowerName.includes("bg") || lowerName.includes("background") || lowerName.includes("배경") || lowerName.includes("field")) {
+            applyBattleBackground(dataUrl); matched.push("전투 배경");
+        } else if (lowerName.includes("reze") && (lowerName.includes("pin") || lowerName.includes("핀") || lowerName.includes("transform"))) {
+            skillCutinMap.rezePin = dataUrl; matched.push("레제 핀 뽑기 컷씬");
+        } else if (lowerName.includes("reze") && (lowerName.includes("boom") || lowerName.includes("chain") || lowerName.includes("연쇄") || lowerName.includes("대폭발"))) {
+            skillCutinMap.rezeChain = dataUrl; matched.push("레제 연쇄 대폭발 컷씬");
+        } else if (lowerName.includes("reze") && (lowerName.includes("boost") || lowerName.includes("추진"))) {
+            skillCutinMap.rezeBoost = dataUrl; matched.push("레제 폭발 추진 컷씬");
+        } else if (lowerName.includes("reze") && (lowerName.includes("bite") || lowerName.includes("blood") || lowerName.includes("피"))) {
+            skillCutinMap.rezeBlood = dataUrl; matched.push("레제 피의 섭취 컷씬");
+        } else if (lowerName.includes("reze_1") || lowerName.includes("reze1") || (lowerName.includes("reze") && (lowerName.includes("pre") || lowerName.includes("human") || lowerName.includes("변신전")))) {
+            CHARACTER_DATA.reze.preSpriteFront = dataUrl; CHARACTER_DATA.reze.preSpriteBack = dataUrl; matched.push("레제 변신 전 이미지");
+        } else if (lowerName.includes("reze_2") || lowerName.includes("reze2") || lowerName.includes("레제2") || (lowerName.includes("reze") && (lowerName.includes("trans") || lowerName.includes("bomb") || lowerName.includes("변신후")))) {
+            CHARACTER_DATA.reze.spriteFront = dataUrl; CHARACTER_DATA.reze.spriteBack = dataUrl; matched.push("레제 변신 후 이미지");
+        } else if (lowerName.includes("toji") && (lowerName.includes("spear") || lowerName.includes("천역모") || lowerName.includes("창"))) {
+            skillCutinMap.tojiSpear = dataUrl; matched.push("토우지 천역모 컷씬");
+        } else if (lowerName.includes("toji") && (lowerName.includes("chain") || lowerName.includes("만리사슬") || lowerName.includes("사슬"))) {
+            skillCutinMap.tojiChain = dataUrl; matched.push("토우지 만리사슬 컷씬");
+        } else if (lowerName.includes("toji") && (lowerName.includes("cloud_prep") || lowerName.includes("cloudprep") || lowerName.includes("유운갈기") || lowerName.includes("갈기"))) {
+            skillCutinMap.tojiCloudPrep = dataUrl; matched.push("토우지 유운 갈기 전 컷씬");
+        } else if (lowerName.includes("toji") && (lowerName.includes("cloud") || lowerName.includes("유운"))) {
+            skillCutinMap.tojiCloud = dataUrl; matched.push("토우지 유운 컷씬");
+        } else if (lowerName.includes("toji") && (lowerName.includes("soul") || lowerName.includes("석흔도") || lowerName.includes("검"))) {
+            skillCutinMap.tojiSoul = dataUrl; matched.push("토우지 석흔도 컷씬");
+        } else if (lowerName.includes("toji") || lowerName.includes("토우지")) {
+            CHARACTER_DATA.toji.spriteFront = dataUrl; CHARACTER_DATA.toji.spriteBack = dataUrl; matched.push("토우지 스프라이트");
+        }
+    }
+    renderSprites();
+    showMessage(matched.length > 0 ? `자동 적용 완료: ${matched.join(", ")}` : "이름에 reze/toji/snap이 포함된 이미지를 찾지 못했어요.");
+});
+
+async function loadServerAssets() {
+    const candidatePrefixes = ["./assets/", "assets/", "/assets/", "./", ""];
+    const extensions = ["png", "jpg", "jpeg", "webp"];
+
+    const tryLoad = (url) =>
+        new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => resolve(url);
+            img.onerror = () => resolve(null);
+            img.src = url;
+        });
+
+    const resolveAsset = async (baseName) => {
+        for (const prefix of candidatePrefixes) {
+            for (const ext of extensions) {
+                const candidate = `${prefix}${baseName}.${ext}`;
+                const loaded = await tryLoad(candidate);
+                if (loaded) return loaded;
+            }
+        }
+        return null;
+    };
+
+    const applyAssetByName = (fileName, url) => {
+        const lowerName = fileName.toLowerCase();
+        if (lowerName.includes("snap") || lowerName.includes("스냅") || lowerName.includes("cutin")) {
+            snapCutinDataUrl = url; skillCutinMap.rezeSnap = url;
+        } else if (lowerName.includes("bg") || lowerName.includes("background") || lowerName.includes("배경") || lowerName.includes("field")) {
+            applyBattleBackground(url);
+        } else if (lowerName.includes("reze") && (lowerName.includes("pin") || lowerName.includes("핀") || lowerName.includes("transform"))) {
+            skillCutinMap.rezePin = url;
+        } else if (lowerName.includes("reze") && (lowerName.includes("boom") || lowerName.includes("chain") || lowerName.includes("연쇄") || lowerName.includes("대폭발"))) {
+            skillCutinMap.rezeChain = url;
+        } else if (lowerName.includes("reze") && (lowerName.includes("boost") || lowerName.includes("추진"))) {
+            skillCutinMap.rezeBoost = url;
+        } else if (lowerName.includes("reze") && (lowerName.includes("bite") || lowerName.includes("blood") || lowerName.includes("피"))) {
+            skillCutinMap.rezeBlood = url;
+        } else if (lowerName.includes("reze_1") || lowerName.includes("reze1") || (lowerName.includes("reze") && (lowerName.includes("pre") || lowerName.includes("human") || lowerName.includes("변신전")))) {
+            CHARACTER_DATA.reze.preSpriteFront = url; CHARACTER_DATA.reze.preSpriteBack = url;
+        } else if (lowerName.includes("reze_2") || lowerName.includes("reze2") || lowerName.includes("레제2") || (lowerName.includes("reze") && (lowerName.includes("trans") || lowerName.includes("bomb") || lowerName.includes("변신후")))) {
+            CHARACTER_DATA.reze.spriteFront = url; CHARACTER_DATA.reze.spriteBack = url;
+        } else if (lowerName.includes("toji") && (lowerName.includes("spear") || lowerName.includes("천역모") || lowerName.includes("창"))) {
+            skillCutinMap.tojiSpear = url;
+        } else if (lowerName.includes("toji") && (lowerName.includes("chain") || lowerName.includes("만리사슬") || lowerName.includes("사슬"))) {
+            skillCutinMap.tojiChain = url;
+        } else if (lowerName.includes("toji") && (lowerName.includes("cloud_prep") || lowerName.includes("cloudprep") || lowerName.includes("유운갈기") || lowerName.includes("갈기"))) {
+            skillCutinMap.tojiCloudPrep = url;
+        } else if (lowerName.includes("toji") && (lowerName.includes("cloud") || lowerName.includes("유운"))) {
+            skillCutinMap.tojiCloud = url;
+        } else if (lowerName.includes("toji") && (lowerName.includes("soul") || lowerName.includes("석흔도") || lowerName.includes("검"))) {
+            skillCutinMap.tojiSoul = url;
+        } else if (lowerName.includes("toji") || lowerName.includes("토우지")) {
+            CHARACTER_DATA.toji.spriteFront = url; CHARACTER_DATA.toji.spriteBack = url;
+        }
+    };
+
+    const loadGitHubAssetsFallback = async () => {
+        const host = window.location.hostname;
+        if (!host.endsWith(".github.io")) return 0;
+        const owner = host.split(".")[0];
+        const parts = window.location.pathname.split("/").filter(Boolean);
+        const repo = parts[0];
+        if (!owner || !repo) return 0;
+
+        const targetPaths = ["assets", ""];
+        let count = 0;
+
+        for (const path of targetPaths) {
+            try {
+                const apiUrl = path
+                    ? `https://api.github.com/repos/${owner}/${repo}/contents/${path}`
+                    : `https://api.github.com/repos/${owner}/${repo}/contents`;
+                const res = await fetch(apiUrl);
+                if (!res.ok) continue;
+                const items = await res.json();
+                if (!Array.isArray(items)) continue;
+
+                for (const item of items) {
+                    if (item.type !== "file" || !item.name || !item.download_url) continue;
+                    if (!/\.(png|jpe?g|webp|gif)$/i.test(item.name)) continue;
+                    applyAssetByName(item.name, item.download_url);
+                    count++;
+                }
+            } catch (_) {
+                // 무시하고 다음 경로 시도
+            }
+        }
+        return count;
+    };
+
+    const bg = await resolveAsset("bg");
+    if (bg) applyBattleBackground(bg);
+
+    const reze1 = await resolveAsset("reze_1");
+    if (reze1) { CHARACTER_DATA.reze.preSpriteFront = reze1; CHARACTER_DATA.reze.preSpriteBack = reze1; }
+
+    const reze2 = await resolveAsset("reze2");
+    if (reze2) { CHARACTER_DATA.reze.spriteFront = reze2; CHARACTER_DATA.reze.spriteBack = reze2; }
+
+    const toji = await resolveAsset("toji");
+    if (toji) { CHARACTER_DATA.toji.spriteFront = toji; CHARACTER_DATA.toji.spriteBack = toji; }
+
+    const cutinBases = [
+        ["rezeSnap", "snap"],
+        ["rezePin", "reze_pin"],
+        ["rezeChain", "reze_chain"],
+        ["rezeBoost", "reze_boost"],
+        ["rezeBlood", "reze_blood"],
+        ["tojiSpear", "toji_spear"],
+        ["tojiChain", "toji_chain"],
+        ["tojiCloudPrep", "toji_cloud_prep"],
+        ["tojiCloud", "toji_cloud"],
+        ["tojiSoul", "toji_soul"],
+    ];
+
+    let loadedCount = 0;
+    for (const [key, baseName] of cutinBases) {
+        const loaded = await resolveAsset(baseName);
+        if (loaded) {
+            skillCutinMap[key] = loaded;
+            if (key === "rezeSnap") snapCutinDataUrl = loaded;
+            loadedCount++;
+        }
+    }
+
+    const directCount = (bg ? 1 : 0) + (reze1 ? 1 : 0) + (reze2 ? 1 : 0) + (toji ? 1 : 0) + loadedCount;
+    let apiCount = 0;
+    if (directCount === 0) {
+        apiCount = await loadGitHubAssetsFallback();
+    }
+
+    renderSprites();
+    renderSelectScreen();
+
+    const totalLoaded = directCount + apiCount;
+    if (totalLoaded > 0) {
+        showMessage(`서버 이미지 ${totalLoaded}개 자동 로드 완료!`);
+    } else {
+        showMessage("이미지를 찾지 못했습니다. 저장소 루트/assets 파일명을 확인해 주세요.");
+    }
+}
+
+initGame();
+renderSelectScreen();
+window.addEventListener("DOMContentLoaded", () => {
+    loadServerAssets();
+});
+loadServerAssets();
+</script>
+</body>
+</html>
